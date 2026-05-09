@@ -62,3 +62,7 @@ func NewNotFoundError(message string, err error) ApiError {
 func NewInternalServerError(message string, err error) ApiError {
 	return newApiError(http.StatusInternalServerError, message, err)
 }
+
+func NewError(code int, message string, err error) ApiError {
+	return newApiError(code, message, err)
+}
