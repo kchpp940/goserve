@@ -1,11 +1,16 @@
 package micro
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/afteracademy/goserve/v2/network"
+	"github.com/gin-gonic/gin"
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 )
@@ -177,6 +182,169 @@ func TestRequestNats(t *testing.T) {
 		assert.Error(t, err)
 		assert.Nil(t, resp)
 	})
+
+	t.Run("should pass request ID through context", func(t *testing.T) {
+		subject := "test.request.id.context"
+		testReqID := "test-nats-request-id-12345"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[TestRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.Equal(t, testReqID, receivedMsg.RequestID)
+
+			respData := TestResponse{Message: "success with request id", Status: "ok"}
+			resp := NewMessageWithRequestID(&respData, nil, testReqID)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		reqData := TestRequest{Action: "test"}
+		
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, testReqID)
+		
+		resp, err := RequestNatsWithContext[TestRequest, TestResponse](ctx, mockNatsClient, subject, &reqData)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Equal(t, "success with request id", resp.Message)
+		assert.Equal(t, "ok", resp.Status)
+	})
+
+	t.Run("should handle request ID propagation with empty context", func(t *testing.T) {
+		subject := "test.request.id.empty"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[TestRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.Empty(t, receivedMsg.RequestID)
+
+			respData := TestResponse{Message: "success empty", Status: "ok"}
+			resp := NewMessage(&respData, nil)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		reqData := TestRequest{Action: "test"}
+		
+		ctx := context.Background()
+		
+		resp, err := RequestNatsWithContext[TestRequest, TestResponse](ctx, mockNatsClient, subject, &reqData)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Equal(t, "success empty", resp.Message)
+		assert.Equal(t, "ok", resp.Status)
+	})
+
+	t.Run("end-to-end request ID propagation: client -> server -> client with same request ID", func(t *testing.T) {
+		subject := "test.request.id.e2e"
+		testReqID := "e2e-test-request-id-99999"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[TestRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.Equal(t, testReqID, receivedMsg.RequestID, "Server should receive the same request ID from client")
+
+			respData := TestResponse{Message: "e2e success", Status: "ok"}
+			resp := NewMessageWithRequestID(&respData, nil, receivedMsg.RequestID)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		reqData := TestRequest{Action: "e2e test"}
+		
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, testReqID)
+		
+		resp, err := RequestNatsWithContext[TestRequest, TestResponse](ctx, mockNatsClient, subject, &reqData)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Equal(t, "e2e success", resp.Message)
+		assert.Equal(t, "ok", resp.Status)
+		
+		rawMsg, err := json.Marshal(NewMessageWithRequestID(resp, nil, testReqID))
+		assert.NoError(t, err)
+		
+		var respMsg message[TestResponse]
+		err = json.Unmarshal(rawMsg, &respMsg)
+		assert.NoError(t, err)
+		assert.Equal(t, testReqID, respMsg.RequestID, "Response should contain the same request ID")
+	})
+
+	t.Run("end-to-end request ID propagation: response should not generate new request ID", func(t *testing.T) {
+		subject := "test.request.id.no.new"
+		testReqID := "test-no-new-id-77777"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[TestRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			respData := TestResponse{Message: "no new id", Status: "ok"}
+			resp := NewMessage(&respData, nil)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		reqData := TestRequest{Action: "no new id test"}
+		
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, testReqID)
+		
+		_, rawMsg, err := RequestNatsRaw[TestRequest, TestResponse](mockNatsClient, subject, &reqData)
+		assert.NoError(t, err)
+		assert.NotNil(t, rawMsg)
+		
+		var respMsg message[TestResponse]
+		err = json.Unmarshal(rawMsg.Data, &respMsg)
+		assert.NoError(t, err)
+		assert.Empty(t, respMsg.RequestID, "Response should not generate a new request ID if server didn't set one")
+		assert.Equal(t, "no new id", respMsg.Data.Message)
+	})
+
+	t.Run("end-to-end request ID propagation: request ID should not be lost during transmission", func(t *testing.T) {
+		subject := "test.request.id.not.lost"
+		testReqID := "id-should-not-be-lost-55555"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[TestRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.NotEmpty(t, receivedMsg.RequestID, "Request ID should not be lost when received by server")
+			assert.Equal(t, testReqID, receivedMsg.RequestID)
+
+			respData := TestResponse{Message: "id preserved", Status: "ok"}
+			resp := NewMessageWithRequestID(&respData, nil, receivedMsg.RequestID)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		reqData := TestRequest{Action: "preserve id test"}
+		
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, testReqID)
+		
+		resp, err := RequestNatsWithContext[TestRequest, TestResponse](ctx, mockNatsClient, subject, &reqData)
+		assert.NoError(t, err)
+		assert.NotNil(t, resp)
+		assert.Equal(t, "id preserved", resp.Message)
+		assert.Equal(t, "ok", resp.Status)
+		
+		respMsgJson, err := MsgToJsonWithContext(ctx, resp)
+		assert.NoError(t, err)
+		
+		var respMsg message[TestResponse]
+		err = json.Unmarshal(respMsgJson, &respMsg)
+		assert.NoError(t, err)
+		assert.NotEmpty(t, respMsg.RequestID, "Request ID should not be lost in response")
+		assert.Equal(t, testReqID, respMsg.RequestID)
+	})
 }
 
 func TestRequestNatsRaw(t *testing.T) {
@@ -303,5 +471,166 @@ func TestRequestNatsRaw(t *testing.T) {
 		assert.NotNil(t, resp)
 		assert.NotNil(t, msg)
 		assert.Equal(t, 42, *resp)
+	})
+}
+
+func TestHttpToNatsToResponse(t *testing.T) {
+	s := RunNatsServerOnPort(t, -1)
+	defer s.Shutdown()
+
+	nc, err := nats.Connect(s.ClientURL())
+	assert.NoError(t, err)
+	defer nc.Close()
+
+	mockNatsClient := &natsClient{
+		Conn:    nc,
+		Timeout: 2 * time.Second,
+	}
+
+	type NatsRequest struct {
+		Action string `json:"action" validate:"required"`
+	}
+
+	type NatsResponse struct {
+		Message string `json:"message" validate:"required"`
+		Status  string `json:"status" validate:"required"`
+	}
+
+	t.Run("HTTP request with X-Request-ID → NATS → HTTP success response preserves request ID", func(t *testing.T) {
+		subject := "test.http.nats.success"
+		testReqID := "http-nats-req-id-11111"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[NatsRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.Equal(t, testReqID, receivedMsg.RequestID)
+
+			respData := NatsResponse{Message: "success from nats", Status: "ok"}
+			resp := NewMessageWithRequestID(&respData, nil, receivedMsg.RequestID)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		gin.SetMode(gin.TestMode)
+		router := network.NewRouter(gin.TestMode)
+		engine := router.GetEngine()
+
+		engine.GET("/test", func(ctx *gin.Context) {
+			httpReqID := network.GetRequestID(ctx)
+			assert.Equal(t, testReqID, httpReqID)
+
+			reqData := NatsRequest{Action: "test"}
+			natsCtx := network.WithRequestID(ctx, httpReqID)
+			
+			resp, err := RequestNatsWithContext[NatsRequest, NatsResponse](natsCtx, mockNatsClient, subject, &reqData)
+			assert.NoError(t, err)
+			assert.NotNil(t, resp)
+			assert.Equal(t, "success from nats", resp.Message)
+
+			network.SendSuccessDataResponse(ctx, "success", resp)
+		})
+
+		rr := httptest.NewRecorder()
+		req, _ := http.NewRequest("GET", "/test", nil)
+		req.Header.Set(network.RequestIDHeader, testReqID)
+		engine.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		respReqID := rr.Header().Get(network.RequestIDHeader)
+		assert.Equal(t, testReqID, respReqID)
+		assert.Contains(t, rr.Body.String(), `"message":"success"`)
+		assert.Contains(t, rr.Body.String(), `"success from nats"`)
+	})
+
+	t.Run("HTTP request with X-Request-ID → NATS → HTTP error response preserves request ID", func(t *testing.T) {
+		subject := "test.http.nats.error"
+		testReqID := "http-nats-error-id-22222"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[NatsRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.Equal(t, testReqID, receivedMsg.RequestID)
+
+			resp := NewMessageWithRequestID[NatsResponse](nil, errors.New("nats service error"), receivedMsg.RequestID)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		gin.SetMode(gin.TestMode)
+		router := network.NewRouter(gin.TestMode)
+		engine := router.GetEngine()
+
+		engine.GET("/test-error", func(ctx *gin.Context) {
+			httpReqID := network.GetRequestID(ctx)
+			assert.Equal(t, testReqID, httpReqID)
+
+			reqData := NatsRequest{Action: "test"}
+			natsCtx := network.WithRequestID(ctx, httpReqID)
+			
+			_, err := RequestNatsWithContext[NatsRequest, NatsResponse](natsCtx, mockNatsClient, subject, &reqData)
+			assert.Error(t, err)
+			assert.Contains(t, err.Error(), "nats service error")
+
+			network.SendInternalServerError(ctx, "failed to call nats service", err)
+		})
+
+		rr := httptest.NewRecorder()
+		req, _ := http.NewRequest("GET", "/test-error", nil)
+		req.Header.Set(network.RequestIDHeader, testReqID)
+		engine.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		respReqID := rr.Header().Get(network.RequestIDHeader)
+		assert.Equal(t, testReqID, respReqID)
+	})
+
+	t.Run("HTTP request without X-Request-ID → NATS → HTTP response generates new request ID", func(t *testing.T) {
+		subject := "test.http.nats.generate"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			var receivedMsg message[NatsRequest]
+			json.Unmarshal(m.Data, &receivedMsg)
+			
+			assert.NotEmpty(t, receivedMsg.RequestID)
+
+			respData := NatsResponse{Message: "generated id", Status: "ok"}
+			resp := NewMessageWithRequestID(&respData, nil, receivedMsg.RequestID)
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		gin.SetMode(gin.TestMode)
+		router := network.NewRouter(gin.TestMode)
+		engine := router.GetEngine()
+
+		var generatedReqID string
+		engine.GET("/test-generate", func(ctx *gin.Context) {
+			httpReqID := network.GetRequestID(ctx)
+			assert.NotEmpty(t, httpReqID)
+			generatedReqID = httpReqID
+
+			reqData := NatsRequest{Action: "test"}
+			natsCtx := network.WithRequestID(ctx, httpReqID)
+			
+			resp, err := RequestNatsWithContext[NatsRequest, NatsResponse](natsCtx, mockNatsClient, subject, &reqData)
+			assert.NoError(t, err)
+			assert.NotNil(t, resp)
+
+			network.SendSuccessMsgResponse(ctx, "success")
+		})
+
+		rr := httptest.NewRecorder()
+		req, _ := http.NewRequest("GET", "/test-generate", nil)
+		engine.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		respReqID := rr.Header().Get(network.RequestIDHeader)
+		assert.NotEmpty(t, respReqID)
+		assert.Equal(t, generatedReqID, respReqID)
 	})
 }

@@ -19,6 +19,11 @@ func (m *errorCatcher) Attach(engine *gin.Engine) {
 func (m *errorCatcher) Handler(ctx *gin.Context) {
 	defer func() {
 		if r := recover(); r != nil {
+			reqID := network.GetRequestID(ctx)
+			if reqID != "" {
+				ctx.Header(network.RequestIDHeader, reqID)
+			}
+
 			if err, ok := r.(error); ok {
 				network.SendInternalServerError(ctx, err.Error(), err)
 			} else {

@@ -15,6 +15,9 @@ type router struct {
 func NewRouter(mode string) Router {
 	gin.SetMode(mode)
 	eng := gin.Default()
+	
+	NewRequestID().Attach(eng)
+	
 	r := router{
 		engine: eng,
 	}

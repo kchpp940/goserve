@@ -55,6 +55,11 @@ func SendMixedError(ctx *gin.Context, err error) {
 }
 
 func sendResponse[T any](ctx *gin.Context, response Response[T]) {
+	reqID := GetRequestID(ctx)
+	if reqID != "" {
+		ctx.Header(RequestIDHeader, reqID)
+	}
+
 	data := response.GetData()
 	if data != nil {
 		_, err := ValidateDto(data)

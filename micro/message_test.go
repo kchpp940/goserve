@@ -1,10 +1,12 @@
 package micro
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
 
+	"github.com/afteracademy/goserve/v2/network"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -16,6 +18,7 @@ func TestNewMessage(t *testing.T) {
 		assert.NotNil(t, msg.Data)
 		assert.Equal(t, data, *msg.Data)
 		assert.Nil(t, msg.Error)
+		assert.Empty(t, msg.RequestID)
 	})
 
 	t.Run("with data and error", func(t *testing.T) {
@@ -26,6 +29,7 @@ func TestNewMessage(t *testing.T) {
 		assert.Equal(t, data, *msg.Data)
 		assert.NotNil(t, msg.Error)
 		assert.Equal(t, "test error", *msg.Error)
+		assert.Empty(t, msg.RequestID)
 	})
 
 	t.Run("with nil data and error", func(t *testing.T) {
@@ -35,6 +39,7 @@ func TestNewMessage(t *testing.T) {
 		assert.Nil(t, msg.Data)
 		assert.NotNil(t, msg.Error)
 		assert.Equal(t, "test error", *msg.Error)
+		assert.Empty(t, msg.RequestID)
 	})
 
 	t.Run("with nil error", func(t *testing.T) {
@@ -43,6 +48,31 @@ func TestNewMessage(t *testing.T) {
 		assert.NotNil(t, msg.Data)
 		assert.Equal(t, 42, *msg.Data)
 		assert.Nil(t, msg.Error)
+		assert.Empty(t, msg.RequestID)
+	})
+}
+
+func TestNewMessageWithRequestID(t *testing.T) {
+	t.Run("with request ID", func(t *testing.T) {
+		data := "test data"
+		testReqID := "test-message-request-id-123"
+		msg := NewMessageWithRequestID(&data, nil, testReqID)
+		assert.NotNil(t, msg.Data)
+		assert.Equal(t, data, *msg.Data)
+		assert.Nil(t, msg.Error)
+		assert.Equal(t, testReqID, msg.RequestID)
+	})
+
+	t.Run("with request ID and error", func(t *testing.T) {
+		data := "test data"
+		testReqID := "test-message-request-id-456"
+		err := errors.New("test error")
+		msg := NewMessageWithRequestID(&data, err, testReqID)
+		assert.NotNil(t, msg.Data)
+		assert.Equal(t, data, *msg.Data)
+		assert.NotNil(t, msg.Error)
+		assert.Equal(t, "test error", *msg.Error)
+		assert.Equal(t, testReqID, msg.RequestID)
 	})
 }
 
@@ -105,7 +135,82 @@ func TestNewMsgToJson(t *testing.T) {
 	})
 }
 
-// TestNewJsonToMsg tests the JsonToMsg function.
+func TestMsgToJsonWithContext(t *testing.T) {
+	type TestDTO struct {
+		Name string `json:"name" validate:"required"`
+		Age  int    `json:"age" validate:"gte=18"`
+	}
+
+	t.Run("with request ID in context", func(t *testing.T) {
+		dto := TestDTO{Name: "John Doe", Age: 30}
+		testReqID := "test-context-request-id-789"
+		
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, testReqID)
+		
+		jsonBytes, err := MsgToJsonWithContext(ctx, &dto)
+		assert.NoError(t, err)
+		assert.NotNil(t, jsonBytes)
+
+		var msg message[TestDTO]
+		err = json.Unmarshal(jsonBytes, &msg)
+		assert.NoError(t, err)
+		assert.NotNil(t, msg.Data)
+		assert.Equal(t, "John Doe", msg.Data.Name)
+		assert.Equal(t, 30, msg.Data.Age)
+		assert.Equal(t, testReqID, msg.RequestID)
+	})
+
+	t.Run("without request ID in context", func(t *testing.T) {
+		dto := TestDTO{Name: "John Doe", Age: 30}
+		
+		ctx := context.Background()
+		
+		jsonBytes, err := MsgToJsonWithContext(ctx, &dto)
+		assert.NoError(t, err)
+		assert.NotNil(t, jsonBytes)
+
+		var msg message[TestDTO]
+		err = json.Unmarshal(jsonBytes, &msg)
+		assert.NoError(t, err)
+		assert.NotNil(t, msg.Data)
+		assert.Equal(t, "John Doe", msg.Data.Name)
+		assert.Equal(t, 30, msg.Data.Age)
+		assert.Empty(t, msg.RequestID)
+	})
+
+	t.Run("with nil context", func(t *testing.T) {
+		dto := TestDTO{Name: "John Doe", Age: 30}
+		
+		var ctx context.Context = nil
+		
+		jsonBytes, err := MsgToJsonWithContext(ctx, &dto)
+		assert.NoError(t, err)
+		assert.NotNil(t, jsonBytes)
+
+		var msg message[TestDTO]
+		err = json.Unmarshal(jsonBytes, &msg)
+		assert.NoError(t, err)
+		assert.NotNil(t, msg.Data)
+		assert.Equal(t, "John Doe", msg.Data.Name)
+		assert.Equal(t, 30, msg.Data.Age)
+		assert.Empty(t, msg.RequestID)
+	})
+
+	t.Run("validation error", func(t *testing.T) {
+		dto := TestDTO{Name: "", Age: 17}
+		testReqID := "test-validation-context-id"
+		
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, testReqID)
+		
+		jsonBytes, err := MsgToJsonWithContext(ctx, &dto)
+		assert.Error(t, err)
+		assert.NotNil(t, jsonBytes)
+	})
+}
+
+// TestNewJsonToMsg tests the JsonToMsg function (compatibility version).
 func TestNewJsonToMsg(t *testing.T) {
 	type TestDTO struct {
 		Name string `json:"name" validate:"required"`
@@ -124,11 +229,40 @@ func TestNewJsonToMsg(t *testing.T) {
 		assert.Equal(t, 30, parsed.Age)
 	})
 
+	t.Run("valid json message with request ID", func(t *testing.T) {
+		dto := TestDTO{Name: "John Doe", Age: 30}
+		testReqID := "test-json-request-id-123"
+		msg := NewMessageWithRequestID(&dto, nil, testReqID)
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, err := JsonToMsg[TestDTO](jsonBytes)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "John Doe", parsed.Name)
+		assert.Equal(t, 30, parsed.Age)
+	})
+
 	t.Run("message with error", func(t *testing.T) {
 		errMsg := "an error occurred"
 		msg := message[TestDTO]{
 			Data:  nil,
 			Error: &errMsg,
+		}
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, err := JsonToMsg[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.Equal(t, errMsg, err.Error())
+		assert.Nil(t, parsed)
+	})
+
+	t.Run("message with error and request ID", func(t *testing.T) {
+		errMsg := "an error occurred"
+		testReqID := "test-error-request-id-456"
+		msg := message[TestDTO]{
+			RequestID: testReqID,
+			Data:      nil,
+			Error:     &errMsg,
 		}
 		jsonBytes, _ := json.Marshal(msg)
 
@@ -183,5 +317,188 @@ func TestNewJsonToMsg(t *testing.T) {
 		assert.Error(t, err)
 		assert.NotNil(t, parsed)
 		assert.Equal(t, "hello world", *parsed)
+	})
+}
+
+// TestNewJsonToMsgWithRequestID tests the JsonToMsgWithRequestID function.
+func TestNewJsonToMsgWithRequestID(t *testing.T) {
+	type TestDTO struct {
+		Name string `json:"name" validate:"required"`
+		Age  int    `json:"age" validate:"gte=18"`
+	}
+
+	t.Run("valid json message", func(t *testing.T) {
+		dto := TestDTO{Name: "John Doe", Age: 30}
+		msg := NewMessage(&dto, nil)
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "John Doe", parsed.Name)
+		assert.Equal(t, 30, parsed.Age)
+		assert.Empty(t, reqID)
+	})
+
+	t.Run("valid json message with request ID", func(t *testing.T) {
+		dto := TestDTO{Name: "John Doe", Age: 30}
+		testReqID := "test-json-request-id-123"
+		msg := NewMessageWithRequestID(&dto, nil, testReqID)
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "John Doe", parsed.Name)
+		assert.Equal(t, 30, parsed.Age)
+		assert.Equal(t, testReqID, reqID)
+	})
+
+	t.Run("message with error", func(t *testing.T) {
+		errMsg := "an error occurred"
+		msg := message[TestDTO]{
+			Data:  nil,
+			Error: &errMsg,
+		}
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.Equal(t, errMsg, err.Error())
+		assert.Nil(t, parsed)
+		assert.Empty(t, reqID)
+	})
+
+	t.Run("message with error and request ID", func(t *testing.T) {
+		errMsg := "an error occurred"
+		testReqID := "test-error-request-id-456"
+		msg := message[TestDTO]{
+			RequestID: testReqID,
+			Data:      nil,
+			Error:     &errMsg,
+		}
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.Equal(t, errMsg, err.Error())
+		assert.Nil(t, parsed)
+		assert.Equal(t, testReqID, reqID)
+	})
+
+	t.Run("invalid json", func(t *testing.T) {
+		jsonBytes := []byte(`{"data": "invalid"`)
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.Nil(t, parsed)
+		assert.Empty(t, reqID)
+	})
+
+	t.Run("validation error - age constraint", func(t *testing.T) {
+		dto := TestDTO{Name: "Jane Doe", Age: 17}
+		msg := NewMessage(&dto, nil)
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.NotNil(t, parsed)
+		assert.Contains(t, err.Error(), "age must be greater than or equal to 18")
+		assert.Empty(t, reqID)
+	})
+
+	t.Run("validation error - missing required field", func(t *testing.T) {
+		dto := TestDTO{Name: "", Age: 25}
+		msg := NewMessage(&dto, nil)
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.NotNil(t, parsed)
+		assert.Contains(t, err.Error(), "name is required")
+		assert.Empty(t, reqID)
+	})
+
+	t.Run("empty json object", func(t *testing.T) {
+		jsonBytes := []byte(`{}`)
+		parsed, reqID, err := JsonToMsgWithRequestID[TestDTO](jsonBytes)
+		assert.Error(t, err)
+		assert.Nil(t, parsed)
+		assert.Empty(t, reqID)
+	})
+
+	t.Run("with simple type", func(t *testing.T) {
+		data := "hello world"
+		msg := NewMessage(&data, nil)
+		jsonBytes, _ := json.Marshal(msg)
+
+		parsed, reqID, err := JsonToMsgWithRequestID[string](jsonBytes)
+		assert.Error(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "hello world", *parsed)
+		assert.Empty(t, reqID)
+	})
+}
+
+// TestJsonToMsgBackwardCompatibility tests backward compatibility of JsonToMsg.
+func TestJsonToMsgBackwardCompatibility(t *testing.T) {
+	type TestDTO struct {
+		Name string `json:"name" validate:"required"`
+		Age  int    `json:"age" validate:"gte=18"`
+	}
+
+	t.Run("old message format without request_id field", func(t *testing.T) {
+		oldFormatJSON := []byte(`{"data":{"name":"John Doe","age":30}}`)
+		
+		parsed, err := JsonToMsg[TestDTO](oldFormatJSON)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "John Doe", parsed.Name)
+		assert.Equal(t, 30, parsed.Age)
+	})
+
+	t.Run("old message format with error", func(t *testing.T) {
+		oldFormatJSON := []byte(`{"error":"something went wrong"}`)
+		
+		parsed, err := JsonToMsg[TestDTO](oldFormatJSON)
+		assert.Error(t, err)
+		assert.Equal(t, "something went wrong", err.Error())
+		assert.Nil(t, parsed)
+	})
+
+	t.Run("new message format with request_id", func(t *testing.T) {
+		newFormatJSON := []byte(`{"request_id":"req-123","data":{"name":"John Doe","age":30}}`)
+		
+		parsed, err := JsonToMsg[TestDTO](newFormatJSON)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "John Doe", parsed.Name)
+		assert.Equal(t, 30, parsed.Age)
+	})
+
+	t.Run("MsgToJson output can be parsed by JsonToMsg", func(t *testing.T) {
+		dto := TestDTO{Name: "Test", Age: 25}
+		jsonBytes, err := MsgToJson(&dto)
+		assert.NoError(t, err)
+		
+		parsed, err := JsonToMsg[TestDTO](jsonBytes)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "Test", parsed.Name)
+		assert.Equal(t, 25, parsed.Age)
+	})
+
+	t.Run("MsgToJsonWithContext output can be parsed by JsonToMsg", func(t *testing.T) {
+		dto := TestDTO{Name: "Test", Age: 25}
+		ctx := context.Background()
+		ctx = network.WithRequestID(ctx, "ctx-req-456")
+		
+		jsonBytes, err := MsgToJsonWithContext(ctx, &dto)
+		assert.NoError(t, err)
+		
+		parsed, err := JsonToMsg[TestDTO](jsonBytes)
+		assert.NoError(t, err)
+		assert.NotNil(t, parsed)
+		assert.Equal(t, "Test", parsed.Name)
+		assert.Equal(t, 25, parsed.Age)
 	})
 }

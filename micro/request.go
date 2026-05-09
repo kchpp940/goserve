@@ -1,6 +1,7 @@
 package micro
 
 import (
+	"context"
 	"encoding/json"
 
 	"github.com/nats-io/nats.go"
@@ -18,6 +19,25 @@ func RequestNats[S any, R any](client NatsClient, subject string, sData *S) (*R,
 	}
 
 	rData, err := JsonToMsg[R](natsMsg.Data)
+	if err != nil {
+		return rData, err
+	}
+
+	return rData, err
+}
+
+func RequestNatsWithContext[S any, R any](ctx context.Context, client NatsClient, subject string, sData *S) (*R, error) {
+	msgJson, err := MsgToJsonWithContext(ctx, sData)
+	if err != nil {
+		return nil, err
+	}
+
+	natsMsg, err := client.GetInstance().Conn.Request(subject, msgJson, client.GetInstance().Timeout)
+	if err != nil {
+		return nil, err
+	}
+
+	rData, _, err := JsonToMsgWithRequestID[R](natsMsg.Data)
 	if err != nil {
 		return rData, err
 	}
