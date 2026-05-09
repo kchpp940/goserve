@@ -14,12 +14,7 @@ type router struct {
 
 func NewRouter(mode string) Router {
 	gin.SetMode(mode)
-	eng := gin.New()
-
-	if mode != gin.TestMode {
-		eng.Use(gin.Logger())
-	}
-
+	eng := gin.Default()
 	r := router{
 		engine: eng,
 	}
