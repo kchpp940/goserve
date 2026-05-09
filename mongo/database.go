@@ -52,14 +52,7 @@ func (db *database) GetInstance() *database {
 }
 
 func (db *database) Connect() {
-	uri := fmt.Sprintf(
-		"mongodb://%s:%s@%s:%d/%s",
-		db.config.User, db.config.Pwd, db.config.Host, db.config.Port, db.config.Name,
-	)
-
-	clientOptions := options.Client().ApplyURI(uri)
-	clientOptions.SetMaxPoolSize(uint64(db.config.MaxPoolSize))
-	clientOptions.SetMaxPoolSize(uint64(db.config.MinPoolSize))
+	clientOptions := db.newClientOptions()
 
 	fmt.Println("connecting mongo...")
 	client, err := mongo.Connect(db.context, clientOptions)
@@ -74,6 +67,19 @@ func (db *database) Connect() {
 	fmt.Println("connected to mongo!")
 
 	db.Database = client.Database(db.config.Name)
+}
+
+func (db *database) newClientOptions() *options.ClientOptions {
+	uri := fmt.Sprintf(
+		"mongodb://%s:%s@%s:%d/%s",
+		db.config.User, db.config.Pwd, db.config.Host, db.config.Port, db.config.Name,
+	)
+
+	clientOptions := options.Client().ApplyURI(uri)
+	clientOptions.SetMaxPoolSize(uint64(db.config.MaxPoolSize))
+	clientOptions.SetMinPoolSize(uint64(db.config.MinPoolSize))
+
+	return clientOptions
 }
 
 func (db *database) Disconnect() {
