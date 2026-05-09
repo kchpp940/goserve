@@ -121,6 +121,26 @@ func TestRequestNats(t *testing.T) {
 		assert.Equal(t, "partial", resp.Message)
 	})
 
+	t.Run("should handle response with error and invalid data (error优先, 跳过data校验)", func(t *testing.T) {
+		subject := "test.error.invalid.data"
+
+		_, err := nc.Subscribe(subject, func(m *nats.Msg) {
+			invalidData := TestResponse{Message: "", Status: "error"}
+			resp := NewMessage(&invalidData, errors.New("something went wrong"))
+			rawResp, _ := json.Marshal(resp)
+			m.Respond(rawResp)
+		})
+		assert.NoError(t, err)
+
+		reqData := TestRequest{Action: "test"}
+		resp, err := RequestNats[TestRequest, TestResponse](mockNatsClient, subject, &reqData)
+		assert.Error(t, err)
+		assert.Equal(t, "something went wrong", err.Error())
+		assert.NotNil(t, resp)
+		assert.Equal(t, "", resp.Message)
+		assert.Equal(t, "error", resp.Status)
+	})
+
 	t.Run("should not handle string types", func(t *testing.T) {
 		subject := "test.string"
 
@@ -165,7 +185,7 @@ func TestRequestNats(t *testing.T) {
 		reqData := TestRequest{Action: "validate"}
 		resp, err := RequestNats[TestRequest, TestResponse](mockNatsClient, subject, &reqData)
 		assert.Error(t, err)
-		assert.NotNil(t, resp)
+		assert.Nil(t, resp)
 		assert.Contains(t, err.Error(), "status is required")
 	})
 

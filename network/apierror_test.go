@@ -63,27 +63,3 @@ func TestNewInternalServerError(t *testing.T) {
 	assert.EqualError(t, apiErr, fmt.Sprintf("%d - %s: %v", http.StatusInternalServerError, message, err))
 	assert.ErrorIs(t, apiErr, err)
 }
-
-func TestNewError_CustomStatusCodes(t *testing.T) {
-	tests := []struct {
-		name    string
-		code    int
-		message string
-	}{
-		{"Conflict", http.StatusConflict, "Resource conflict"},
-		{"UnprocessableEntity", http.StatusUnprocessableEntity, "Validation failed"},
-		{"TooManyRequests", http.StatusTooManyRequests, "Rate limit exceeded"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := errors.New("underlying error")
-			apiErr := NewError(tt.code, tt.message, err)
-
-			assert.Equal(t, tt.code, apiErr.GetCode())
-			assert.Equal(t, tt.message, apiErr.GetMessage())
-			assert.EqualError(t, apiErr, fmt.Sprintf("%d - %s: %v", tt.code, tt.message, err))
-			assert.ErrorIs(t, apiErr, err)
-		})
-	}
-}

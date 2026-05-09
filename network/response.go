@@ -105,12 +105,3 @@ func NewInternalServerErrorResponse(message string) Response[any] {
 		Data:    nil,
 	}
 }
-
-func NewErrorResponse(status int, message string) Response[any] {
-	return &response[any]{
-		ResCode: failue_code,
-		Status:  status,
-		Message: message,
-		Data:    nil,
-	}
-}

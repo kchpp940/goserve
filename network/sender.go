@@ -76,13 +76,6 @@ func sendError(ctx *gin.Context, err ApiError) {
 	var debug = gin.Mode() != gin.ReleaseMode
 	var res Response[any]
 
-	var message string
-	if unwrapped := err.Unwrap(); unwrapped != nil {
-		message = unwrapped.Error()
-	} else {
-		message = err.GetMessage()
-	}
-
 	switch err.GetCode() {
 	case http.StatusBadRequest:
 		res = NewBadRequestResponse(err.GetMessage())
@@ -94,13 +87,11 @@ func sendError(ctx *gin.Context, err ApiError) {
 		res = NewNotFoundResponse(err.GetMessage())
 	case http.StatusInternalServerError:
 		if debug {
-			res = NewInternalServerErrorResponse(message)
+			res = NewInternalServerErrorResponse(err.Unwrap().Error())
 		}
 	default:
 		if debug {
-			res = NewErrorResponse(err.GetCode(), message)
-		} else {
-			res = NewErrorResponse(err.GetCode(), err.GetMessage())
+			res = NewInternalServerErrorResponse(err.Unwrap().Error())
 		}
 	}
 
