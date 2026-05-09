@@ -26,14 +26,16 @@ func NewMessage[T any](data *T, err error) *message[T] {
 }
 
 func MsgToJson[T any](data *T) ([]byte, error) {
-	if _, err := network.ValidateDto(data); err != nil {
-		return nil, err
-	}
-
 	msg := NewMessage(data, nil)
+
 	jsonMsg, err := json.Marshal(msg)
 	if err != nil {
-		return nil, err
+		return jsonMsg, err
+	}
+
+	_, err = network.ValidateDto(data)
+	if err != nil {
+		return jsonMsg, err
 	}
 
 	return jsonMsg, nil
@@ -51,9 +53,10 @@ func JsonToMsg[T any](data []byte) (*T, error) {
 		return msg.Data, err
 	}
 
-	if _, err = network.ValidateDto(msg.Data); err != nil {
-		return nil, err
+	_, err = network.ValidateDto(msg.Data)
+	if err != nil {
+		return msg.Data, err
 	}
 
-	return msg.Data, nil
+	return msg.Data, err
 }
