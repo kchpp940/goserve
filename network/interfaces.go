@@ -10,6 +10,7 @@ type ApiError interface {
 	GetMessage() string
 	Error() string
 	Unwrap() error
+	GetFieldErrors() []any
 }
 
 type Response[T any] interface {
@@ -17,6 +18,7 @@ type Response[T any] interface {
 	GetStatus() int
 	GetMessage() string
 	GetData() *T
+	GetFieldErrors() []any
 }
 
 type Controller interface {

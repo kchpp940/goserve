@@ -6,24 +6,33 @@ import (
 	"errors"
 
 	"github.com/afteracademy/goserve/v2/network"
+	"github.com/afteracademy/goserve/v2/utility"
 )
 
 type message[T any] struct {
-	RequestID string  `json:"request_id,omitempty"`
-	Data      *T      `json:"data,omitempty"`
-	Error     *string `json:"error,omitempty"`
+	RequestID   string               `json:"request_id,omitempty"`
+	Data        *T                   `json:"data,omitempty"`
+	Error       *string              `json:"error,omitempty"`
+	FieldErrors []utility.FieldError `json:"field_errors,omitempty"`
 }
 
 func NewMessage[T any](data *T, err error) *message[T] {
 	var e *string
+	var fieldErrors []utility.FieldError
 	if err != nil {
 		er := err.Error()
 		e = &er
+
+		var ve *utility.ValidationErrors
+		if errors.As(err, &ve) {
+			fieldErrors = ve.Errors
+		}
 	}
 
 	return &message[T]{
-		Data:  data,
-		Error: e,
+		Data:        data,
+		Error:       e,
+		FieldErrors: fieldErrors,
 	}
 }
 
@@ -79,6 +88,9 @@ func JsonToMsgWithRequestID[T any](data []byte) (*T, string, error) {
 	}
 
 	if msg.Error != nil {
+		if len(msg.FieldErrors) > 0 {
+			return msg.Data, msg.RequestID, utility.NewValidationErrors(*msg.Error, msg.FieldErrors)
+		}
 		err = errors.New(*msg.Error)
 		return msg.Data, msg.RequestID, err
 	}

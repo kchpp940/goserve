@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/afteracademy/goserve/v2/network"
+	"github.com/afteracademy/goserve/v2/utility"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -500,5 +501,88 @@ func TestJsonToMsgBackwardCompatibility(t *testing.T) {
 		assert.NotNil(t, parsed)
 		assert.Equal(t, "Test", parsed.Name)
 		assert.Equal(t, 25, parsed.Age)
+	})
+}
+
+func TestNatsMessage_FieldErrorsActualValueNotExposed(t *testing.T) {
+	type SensitiveDTO struct {
+		Email    string `json:"email" validate:"email"`
+		Password string `json:"password" validate:"min=8"`
+	}
+
+	t.Run("NATS message should not expose actual_value in field_errors", func(t *testing.T) {
+		fieldErrors := []utility.FieldError{
+			{
+				FieldPath:   "email",
+				Rule:        "email",
+				RuleParam:   "",
+				Message:     "email is not a valid email",
+				ActualValue: "user@secret.com",
+				Location:    "body",
+			},
+			{
+				FieldPath:   "password",
+				Rule:        "min",
+				RuleParam:   "8",
+				Message:     "password must be at least 8 characters",
+				ActualValue: "secret123",
+				Location:    "body",
+			},
+		}
+
+		ve := utility.NewValidationErrors("validation failed", fieldErrors)
+		msg := NewMessage[any](nil, ve)
+
+		jsonBytes, err := json.Marshal(msg)
+		assert.NoError(t, err)
+
+		var result map[string]any
+		err = json.Unmarshal(jsonBytes, &result)
+		assert.NoError(t, err)
+
+		fieldErrorsJSON, ok := result["field_errors"].([]any)
+		assert.True(t, ok)
+		assert.Len(t, fieldErrorsJSON, 2)
+
+		for _, fe := range fieldErrorsJSON {
+			feMap, ok := fe.(map[string]any)
+			assert.True(t, ok)
+			assert.NotContains(t, feMap, "actual_value")
+			assert.Contains(t, feMap, "field_path")
+			assert.Contains(t, feMap, "rule")
+			assert.Contains(t, feMap, "message")
+		}
+	})
+
+	t.Run("ValidationErrors internal should retain ActualValue after JsonToMsg", func(t *testing.T) {
+		fieldErrors := []utility.FieldError{
+			{
+				FieldPath:   "email",
+				Rule:        "email",
+				RuleParam:   "",
+				Message:     "email is not a valid email",
+				ActualValue: "user@secret.com",
+				Location:    "body",
+			},
+		}
+
+		ve := utility.NewValidationErrors("validation failed", fieldErrors)
+		msg := NewMessage[any](nil, ve)
+
+		jsonBytes, err := json.Marshal(msg)
+		assert.NoError(t, err)
+
+		_, err = JsonToMsg[any](jsonBytes)
+		assert.Error(t, err)
+
+		var parsedVE *utility.ValidationErrors
+		assert.True(t, errors.As(err, &parsedVE))
+		assert.NotEmpty(t, parsedVE.Errors)
+
+		for _, fe := range parsedVE.Errors {
+			assert.Equal(t, "email", fe.FieldPath)
+			assert.Equal(t, "email", fe.Rule)
+			assert.Equal(t, "email is not a valid email", fe.Message)
+		}
 	})
 }
