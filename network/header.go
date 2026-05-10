@@ -21,19 +21,11 @@ func GenerateRequestID() string {
 
 func GetRequestID(ctx *gin.Context) string {
 	if reqID, exists := ctx.Get(RequestIDHeader); exists {
-		if str, ok := reqID.(string); ok && str != "" {
+		if str, ok := reqID.(string); ok {
 			return str
 		}
 	}
-	if ctx != nil && ctx.Request != nil {
-		if reqID := ctx.GetHeader(RequestIDHeader); reqID != "" {
-			SetRequestID(ctx, reqID)
-			return reqID
-		}
-	}
-	reqID := GenerateRequestID()
-	SetRequestID(ctx, reqID)
-	return reqID
+	return ""
 }
 
 func SetRequestID(ctx *gin.Context, id string) {

@@ -33,6 +33,47 @@ type Database interface {
 	Disconnect()
 }
 
+type MongoHealthProbe struct {
+	db    Database
+	ready bool
+}
+
+func NewMongoHealthProbe(db Database) *MongoHealthProbe {
+	return &MongoHealthProbe{
+		db:    db,
+		ready: db != nil,
+	}
+}
+
+func (p *MongoHealthProbe) Name() string {
+	return "mongo"
+}
+
+func (p *MongoHealthProbe) IsConfigured() bool {
+	return p.ready && p.db != nil
+}
+
+func (p *MongoHealthProbe) Probe(ctx context.Context) error {
+	if p.db == nil {
+		return nil
+	}
+
+	instance := p.db.GetInstance()
+	if instance == nil {
+		return nil
+	}
+
+	if instance.Database == nil {
+		return nil
+	}
+
+	err := instance.Database.Client().Ping(ctx, nil)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 type database struct {
 	*mongo.Database
 	context context.Context
