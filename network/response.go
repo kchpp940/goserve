@@ -2,8 +2,6 @@ package network
 
 import (
 	"net/http"
-
-	"github.com/afteracademy/goserve/v2/utility"
 )
 
 type ResCode string
@@ -14,11 +12,10 @@ const (
 )
 
 type response[T any] struct {
-	ResCode    ResCode              `json:"code" binding:"required"`
-	Status     int                  `json:"status" binding:"required"`
-	Message    string               `json:"message" binding:"required"`
-	Data       *T                   `json:"data,omitempty" binding:"required,omitempty"`
-	FieldError []utility.FieldError `json:"field_errors,omitempty"`
+	ResCode ResCode `json:"code" binding:"required"`
+	Status  int     `json:"status" binding:"required"`
+	Message string  `json:"message" binding:"required"`
+	Data    *T      `json:"data,omitempty" binding:"required,omitempty"`
 }
 
 func (r *response[T]) GetResCode() ResCode {
@@ -35,14 +32,6 @@ func (r *response[T]) GetMessage() string {
 
 func (r *response[T]) GetData() *T {
 	return r.Data
-}
-
-func (r *response[T]) GetFieldErrors() []any {
-	result := make([]any, len(r.FieldError))
-	for i, fe := range r.FieldError {
-		result[i] = fe
-	}
-	return result
 }
 
 func NewCustomResponse[T any](rescode ResCode, status int, message string, data *T) Response[T] {
@@ -78,16 +67,6 @@ func NewBadRequestResponse(message string) Response[any] {
 		Status:  http.StatusBadRequest,
 		Message: message,
 		Data:    nil,
-	}
-}
-
-func NewBadRequestResponseWithFieldErrors(message string, fieldErrors []utility.FieldError) Response[any] {
-	return &response[any]{
-		ResCode:    failue_code,
-		Status:     http.StatusBadRequest,
-		Message:    message,
-		Data:       nil,
-		FieldError: fieldErrors,
 	}
 }
 

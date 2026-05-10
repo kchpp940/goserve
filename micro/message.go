@@ -6,40 +6,39 @@ import (
 	"errors"
 
 	"github.com/afteracademy/goserve/v2/network"
-	"github.com/afteracademy/goserve/v2/utility"
 )
 
 type message[T any] struct {
-	RequestID   string               `json:"request_id,omitempty"`
-	Data        *T                   `json:"data,omitempty"`
-	Error       *string              `json:"error,omitempty"`
-	FieldErrors []utility.FieldError `json:"field_errors,omitempty"`
+	Data      *T      `json:"data,omitempty"`
+	Error     *string `json:"error,omitempty"`
+	RequestID string  `json:"request_id,omitempty"`
 }
 
 func NewMessage[T any](data *T, err error) *message[T] {
 	var e *string
-	var fieldErrors []utility.FieldError
 	if err != nil {
 		er := err.Error()
 		e = &er
-
-		var ve *utility.ValidationErrors
-		if errors.As(err, &ve) {
-			fieldErrors = ve.Errors
-		}
 	}
 
 	return &message[T]{
-		Data:        data,
-		Error:       e,
-		FieldErrors: fieldErrors,
+		Data:  data,
+		Error: e,
 	}
 }
 
 func NewMessageWithRequestID[T any](data *T, err error, requestID string) *message[T] {
-	msg := NewMessage(data, err)
-	msg.RequestID = requestID
-	return msg
+	var e *string
+	if err != nil {
+		er := err.Error()
+		e = &er
+	}
+
+	return &message[T]{
+		Data:      data,
+		Error:     e,
+		RequestID: requestID,
+	}
 }
 
 func MsgToJson[T any](data *T) ([]byte, error) {
@@ -75,9 +74,24 @@ func MsgToJsonWithContext[T any](ctx context.Context, data *T) ([]byte, error) {
 	return jsonMsg, nil
 }
 
-func JsonToMsg[T any](jsonData []byte) (*T, error) {
-	data, _, err := JsonToMsgWithRequestID[T](jsonData)
-	return data, err
+func JsonToMsg[T any](data []byte) (*T, error) {
+	var msg message[T]
+	err := json.Unmarshal(data, &msg)
+	if err != nil {
+		return nil, err
+	}
+
+	if msg.Error != nil {
+		err = errors.New(*msg.Error)
+		return msg.Data, err
+	}
+
+	_, err = network.ValidateDto(msg.Data)
+	if err != nil {
+		return msg.Data, err
+	}
+
+	return msg.Data, err
 }
 
 func JsonToMsgWithRequestID[T any](data []byte) (*T, string, error) {
@@ -88,9 +102,6 @@ func JsonToMsgWithRequestID[T any](data []byte) (*T, string, error) {
 	}
 
 	if msg.Error != nil {
-		if len(msg.FieldErrors) > 0 {
-			return msg.Data, msg.RequestID, utility.NewValidationErrors(*msg.Error, msg.FieldErrors)
-		}
 		err = errors.New(*msg.Error)
 		return msg.Data, msg.RequestID, err
 	}

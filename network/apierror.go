@@ -4,15 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-
-	"github.com/afteracademy/goserve/v2/utility"
 )
 
 type apiError struct {
-	Code        int
-	Message     string
-	Err         error
-	FieldErrors []utility.FieldError
+	Code    int
+	Message string
+	Err     error
 }
 
 func (e *apiError) GetCode() int {
@@ -34,26 +31,12 @@ func (e *apiError) Unwrap() error {
 	return e.Err
 }
 
-func (e *apiError) GetFieldErrors() []any {
-	result := make([]any, len(e.FieldErrors))
-	for i, fe := range e.FieldErrors {
-		result[i] = fe
-	}
-	return result
-}
-
 func newApiError(code int, message string, err error) ApiError {
 	apiError := apiError{
 		Code:    code,
 		Message: message,
 		Err:     err,
 	}
-
-	var ve *utility.ValidationErrors
-	if errors.As(err, &ve) {
-		apiError.FieldErrors = ve.Errors
-	}
-
 	if err == nil {
 		apiError.Err = errors.New(message)
 	}

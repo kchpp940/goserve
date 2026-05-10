@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/afteracademy/goserve/v2/utility"
 	"github.com/gin-gonic/gin"
 )
 
@@ -82,19 +81,9 @@ func sendError(ctx *gin.Context, err ApiError) {
 	var debug = gin.Mode() != gin.ReleaseMode
 	var res Response[any]
 
-	fieldErrors := err.GetFieldErrors()
-
 	switch err.GetCode() {
 	case http.StatusBadRequest:
-		if len(fieldErrors) > 0 {
-			converted := make([]utility.FieldError, len(fieldErrors))
-			for i, fe := range fieldErrors {
-				converted[i] = fe.(utility.FieldError)
-			}
-			res = NewBadRequestResponseWithFieldErrors(err.GetMessage(), converted)
-		} else {
-			res = NewBadRequestResponse(err.GetMessage())
-		}
+		res = NewBadRequestResponse(err.GetMessage())
 	case http.StatusForbidden:
 		res = NewForbiddenResponse(err.GetMessage())
 	case http.StatusUnauthorized:
