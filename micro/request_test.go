@@ -516,6 +516,7 @@ func TestHttpToNatsToResponse(t *testing.T) {
 		gin.SetMode(gin.TestMode)
 		router := network.NewRouter(gin.TestMode)
 		engine := router.GetEngine()
+		engine.Use(network.NewRequestID().Handler)
 
 		engine.GET("/test", func(ctx *gin.Context) {
 			httpReqID := network.GetRequestID(ctx)
@@ -563,6 +564,7 @@ func TestHttpToNatsToResponse(t *testing.T) {
 		gin.SetMode(gin.TestMode)
 		router := network.NewRouter(gin.TestMode)
 		engine := router.GetEngine()
+		engine.Use(network.NewRequestID().Handler)
 
 		engine.GET("/test-error", func(ctx *gin.Context) {
 			httpReqID := network.GetRequestID(ctx)
@@ -607,6 +609,7 @@ func TestHttpToNatsToResponse(t *testing.T) {
 		gin.SetMode(gin.TestMode)
 		router := network.NewRouter(gin.TestMode)
 		engine := router.GetEngine()
+		engine.Use(network.NewRequestID().Handler)
 
 		var generatedReqID string
 		engine.GET("/test-generate", func(ctx *gin.Context) {
