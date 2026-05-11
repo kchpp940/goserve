@@ -2,6 +2,7 @@ package network
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -54,21 +55,73 @@ func SendMixedError(ctx *gin.Context, err error) {
 	SendInternalServerError(ctx, err.Error(), err)
 }
 
+func logResponse[T any](ctx *gin.Context, response Response[T]) {
+	reqID := GetRequestID(ctx)
+	slog.Info(
+		"response sent",
+		"request_id", reqID,
+		"http_status", response.GetStatus(),
+		"res_code", string(response.GetResCode()),
+		"message", response.GetMessage(),
+		"method", ctx.Request.Method,
+		"path", ctx.Request.URL.Path,
+	)
+}
+
+func logError(ctx *gin.Context, err ApiError) {
+	reqID := GetRequestID(ctx)
+	httpStatus := err.GetCode()
+	
+	if httpStatus >= 500 {
+		slog.Error(
+			"error response sent",
+			"request_id", reqID,
+			"http_status", httpStatus,
+			"res_code", string(failue_code),
+			"message", err.GetMessage(),
+			"method", ctx.Request.Method,
+			"path", ctx.Request.URL.Path,
+			"error", err.Error(),
+		)
+	} else {
+		slog.Warn(
+			"error response sent",
+			"request_id", reqID,
+			"http_status", httpStatus,
+			"res_code", string(failue_code),
+			"message", err.GetMessage(),
+			"method", ctx.Request.Method,
+			"path", ctx.Request.URL.Path,
+		)
+	}
+}
+
+func ensureRequestIDInHeader(ctx *gin.Context) {
+	reqID := GetRequestID(ctx)
+	if reqID == "" {
+		reqID = GenerateRequestID()
+		SetRequestID(ctx, reqID)
+	}
+	ctx.Header(RequestIDHeader, reqID)
+}
+
 func sendResponse[T any](ctx *gin.Context, response Response[T]) {
+	ensureRequestIDInHeader(ctx)
+	
 	data := response.GetData()
 	if data != nil {
 		_, err := ValidateDto(data)
 		if err != nil {
 			res := NewInternalServerErrorResponse(err.Error())
+			logResponse(ctx, res)
 			ctx.JSON(int(res.GetStatus()), res)
 			ctx.Abort()
 			return
 		}
 	}
 
+	logResponse(ctx, response)
 	ctx.JSON(int(response.GetStatus()), response)
-	// this is needed since gin calls ctx.Next() inside the resposne handeling
-	// ref: https://github.com/gin-gonic/gin/issues/2221
 	ctx.Abort()
 }
 
@@ -98,6 +151,9 @@ func buildErrorResponseFromApiError(err ApiError) Response[any] {
 }
 
 func sendError(ctx *gin.Context, err ApiError) {
+	ensureRequestIDInHeader(ctx)
+	logError(ctx, err)
+	
 	res := buildErrorResponseFromApiError(err)
 	sendResponse(ctx, res)
 }
