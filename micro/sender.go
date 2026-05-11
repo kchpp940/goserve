@@ -2,6 +2,7 @@ package micro
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -12,10 +13,10 @@ func RespondNatsMessage[T any](req NatsRequest, data *T) {
 	requestID := RequestIDFromNatsRequest(req)
 	d, err := network.ValidateDto(data)
 	if err != nil {
-		req.RespondJSON(encodeMessage(d, err, requestID))
+		req.RespondJSON(NewMessageWithRequestID(d, err, requestID))
 		return
 	}
-	req.RespondJSON(encodeMessage(d, nil, requestID))
+	req.RespondJSON(NewMessageWithRequestID(d, nil, requestID))
 }
 
 func RespondNatsMessageWithContext[T any](ctx context.Context, req NatsRequest, data *T) {
@@ -25,20 +26,20 @@ func RespondNatsMessageWithContext[T any](ctx context.Context, req NatsRequest, 
 	}
 	d, err := network.ValidateDto(data)
 	if err != nil {
-		req.RespondJSON(encodeMessage(d, err, requestID))
+		req.RespondJSON(NewMessageWithRequestID(d, err, requestID))
 		return
 	}
-	req.RespondJSON(encodeMessage(d, nil, requestID))
+	req.RespondJSON(NewMessageWithRequestID(d, nil, requestID))
 }
 
 func RespondNatsError(req NatsRequest, err error) {
 	requestID := RequestIDFromNatsRequest(req)
 	if apiError, ok := err.(network.ApiError); ok {
 		msg := fmt.Sprintf("%d:%s", apiError.GetCode(), apiError.GetMessage())
-		req.RespondJSON(encodeMessage[any](nil, errors.New(msg), requestID))
+		req.RespondJSON(NewMessageWithRequestID[any](nil, errors.New(msg), requestID))
 		return
 	}
-	req.RespondJSON(encodeMessage[any](nil, err, requestID))
+	req.RespondJSON(NewMessageWithRequestID[any](nil, err, requestID))
 }
 
 func RespondNatsErrorWithContext(ctx context.Context, req NatsRequest, err error) {
@@ -48,14 +49,20 @@ func RespondNatsErrorWithContext(ctx context.Context, req NatsRequest, err error
 	}
 	if apiError, ok := err.(network.ApiError); ok {
 		msg := fmt.Sprintf("%d:%s", apiError.GetCode(), apiError.GetMessage())
-		req.RespondJSON(encodeMessage[any](nil, errors.New(msg), requestID))
+		req.RespondJSON(NewMessageWithRequestID[any](nil, errors.New(msg), requestID))
 		return
 	}
-	req.RespondJSON(encodeMessage[any](nil, err, requestID))
+	req.RespondJSON(NewMessageWithRequestID[any](nil, err, requestID))
 }
 
 func RequestIDFromNatsRequest(req NatsRequest) string {
-	return extractRequestID(req.Data())
+	data := req.Data()
+	var msg message[any]
+	err := json.Unmarshal(data, &msg)
+	if err != nil {
+		return ""
+	}
+	return msg.RequestID
 }
 
 func ContextFromNatsRequest(req NatsRequest) context.Context {
