@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/afteracademy/goserve/v2/config"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -13,6 +14,63 @@ type Config struct {
 	Port uint16
 	Pwd  string
 	DB   int
+}
+
+func LoadConfig() (*Config, error) {
+	oldCfg, err := config.LoadRedisConfig()
+	if err != nil {
+		return nil, err
+	}
+	return &Config{
+		Host: oldCfg.Host,
+		Port: oldCfg.Port,
+		Pwd:  oldCfg.Pwd,
+		DB:   oldCfg.DB,
+	}, nil
+}
+
+func MustLoadConfig() *Config {
+	cfg, err := config.LoadRedisConfig()
+	if err != nil {
+		panic(err)
+	}
+	return &Config{
+		Host: cfg.Host,
+		Port: cfg.Port,
+		Pwd:  cfg.Pwd,
+		DB:   cfg.DB,
+	}
+}
+
+func DefaultConfig() *Config {
+	oldCfg := config.MustLoadRedisConfig()
+	return &Config{
+		Host: oldCfg.Host,
+		Port: oldCfg.Port,
+		Pwd:  oldCfg.Pwd,
+		DB:   oldCfg.DB,
+	}
+}
+
+func NewStoreFromEnv(ctx context.Context) (Store, error) {
+	cfg, err := config.LoadRedisConfig()
+	if err != nil {
+		return nil, err
+	}
+	return NewStore(ctx, &Config{
+		Host: cfg.Host,
+		Port: cfg.Port,
+		Pwd:  cfg.Pwd,
+		DB:   cfg.DB,
+	}), nil
+}
+
+func MustNewStoreFromEnv(ctx context.Context) Store {
+	store, err := NewStoreFromEnv(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return store
 }
 
 type Store interface {

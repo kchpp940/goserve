@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/afteracademy/goserve/v2/config"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -21,6 +22,52 @@ type DbConfig struct {
 	MaxPoolSize uint16
 	Timeout     time.Duration
 	SSLMode     string
+}
+
+func LoadConfig() (*DbConfig, error) {
+	oldCfg, err := config.LoadPostgresConfig()
+	if err != nil {
+		return nil, err
+	}
+	return &DbConfig{
+		User:        oldCfg.User,
+		Pwd:         oldCfg.Pwd,
+		Host:        oldCfg.Host,
+		Port:        oldCfg.Port,
+		Name:        oldCfg.Name,
+		MinPoolSize: oldCfg.MinPoolSize,
+		MaxPoolSize: oldCfg.MaxPoolSize,
+		Timeout:     oldCfg.Timeout,
+		SSLMode:     oldCfg.SSLMode,
+	}, nil
+}
+
+func MustLoadConfig() *DbConfig {
+	cfg, err := LoadConfig()
+	if err != nil {
+		panic(err)
+	}
+	return cfg
+}
+
+func DefaultConfig() *DbConfig {
+	return MustLoadConfig()
+}
+
+func NewDatabaseFromEnv(ctx context.Context) (Database, error) {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return NewDatabase(ctx, *cfg), nil
+}
+
+func MustNewDatabaseFromEnv(ctx context.Context) Database {
+	db, err := NewDatabaseFromEnv(ctx)
+	if err != nil {
+		panic(err)
+	}
+	return db
 }
 
 type Database interface {

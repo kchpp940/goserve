@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/afteracademy/goserve/v2/config"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/micro"
 )
@@ -13,6 +14,47 @@ type Config struct {
 	NatsServiceName    string
 	NatsServiceVersion string
 	Timeout            time.Duration
+}
+
+func LoadConfig() (*Config, error) {
+	oldCfg, err := config.LoadNatsConfig()
+	if err != nil {
+		return nil, err
+	}
+	return &Config{
+		NatsUrl:            oldCfg.NatsUrl,
+		NatsServiceName:    oldCfg.NatsServiceName,
+		NatsServiceVersion: oldCfg.NatsServiceVersion,
+		Timeout:            oldCfg.Timeout,
+	}, nil
+}
+
+func MustLoadConfig() *Config {
+	cfg, err := LoadConfig()
+	if err != nil {
+		panic(err)
+	}
+	return cfg
+}
+
+func DefaultConfig() *Config {
+	return MustLoadConfig()
+}
+
+func NewNatsClientFromEnv() (NatsClient, error) {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return NewNatsClient(cfg), nil
+}
+
+func MustNewNatsClientFromEnv() NatsClient {
+	client, err := NewNatsClientFromEnv()
+	if err != nil {
+		panic(err)
+	}
+	return client
 }
 
 type NatsClient interface {
