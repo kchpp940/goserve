@@ -20,47 +20,6 @@ type NatsClient interface {
 	Disconnect()
 }
 
-type NatsHealthProbe struct {
-	client NatsClient
-	ready  bool
-}
-
-func NewNatsHealthProbe(client NatsClient) *NatsHealthProbe {
-	return &NatsHealthProbe{
-		client: client,
-		ready:  client != nil,
-	}
-}
-
-func (p *NatsHealthProbe) Name() string {
-	return "nats"
-}
-
-func (p *NatsHealthProbe) IsConfigured() bool {
-	return p.ready && p.client != nil
-}
-
-func (p *NatsHealthProbe) Probe(ctx context.Context) error {
-	if p.client == nil {
-		return nil
-	}
-
-	instance := p.client.GetInstance()
-	if instance == nil {
-		return nil
-	}
-
-	if instance.Conn == nil {
-		return nil
-	}
-
-	if instance.Conn.IsClosed() {
-		return nil
-	}
-
-	return nil
-}
-
 type natsClient struct {
 	Conn    *nats.Conn
 	Service micro.Service

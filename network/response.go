@@ -34,74 +34,121 @@ func (r *response[T]) GetData() *T {
 	return r.Data
 }
 
-func NewCustomResponse[T any](rescode ResCode, status int, message string, data *T) Response[T] {
-	return &response[T]{
-		ResCode: rescode,
-		Status:  status,
-		Message: message,
-		Data:    data,
+type ResponseBuilder[T any] interface {
+	SetCode(code ResCode) ResponseBuilder[T]
+	SetStatus(status int) ResponseBuilder[T]
+	SetMessage(message string) ResponseBuilder[T]
+	SetData(data *T) ResponseBuilder[T]
+	Build() Response[T]
+}
+
+type responseBuilder[T any] struct {
+	code    ResCode
+	status  int
+	message string
+	data    *T
+}
+
+func NewResponseBuilder[T any]() ResponseBuilder[T] {
+	return &responseBuilder[T]{
+		code:    success_code,
+		status:  http.StatusOK,
+		message: "",
+		data:    nil,
 	}
+}
+
+func (b *responseBuilder[T]) SetCode(code ResCode) ResponseBuilder[T] {
+	b.code = code
+	return b
+}
+
+func (b *responseBuilder[T]) SetStatus(status int) ResponseBuilder[T] {
+	b.status = status
+	return b
+}
+
+func (b *responseBuilder[T]) SetMessage(message string) ResponseBuilder[T] {
+	b.message = message
+	return b
+}
+
+func (b *responseBuilder[T]) SetData(data *T) ResponseBuilder[T] {
+	b.data = data
+	return b
+}
+
+func (b *responseBuilder[T]) Build() Response[T] {
+	return &response[T]{
+		ResCode: b.code,
+		Status:  b.status,
+		Message: b.message,
+		Data:    b.data,
+	}
+}
+
+func NewCustomResponse[T any](rescode ResCode, status int, message string, data *T) Response[T] {
+	return NewResponseBuilder[T]().
+		SetCode(rescode).
+		SetStatus(status).
+		SetMessage(message).
+		SetData(data).
+		Build()
 }
 
 func NewSuccessDataResponse[T any](message string, data *T) Response[T] {
-	return &response[T]{
-		ResCode: success_code,
-		Status:  http.StatusOK,
-		Message: message,
-		Data:    data,
-	}
+	return NewResponseBuilder[T]().
+		SetCode(success_code).
+		SetStatus(http.StatusOK).
+		SetMessage(message).
+		SetData(data).
+		Build()
 }
 
 func NewSuccessMsgResponse(message string) Response[any] {
-	return &response[any]{
-		ResCode: success_code,
-		Status:  http.StatusOK,
-		Message: message,
-		Data:    nil,
-	}
+	return NewResponseBuilder[any]().
+		SetCode(success_code).
+		SetStatus(http.StatusOK).
+		SetMessage(message).
+		Build()
 }
 
 func NewBadRequestResponse(message string) Response[any] {
-	return &response[any]{
-		ResCode: failue_code,
-		Status:  http.StatusBadRequest,
-		Message: message,
-		Data:    nil,
-	}
+	return NewResponseBuilder[any]().
+		SetCode(failue_code).
+		SetStatus(http.StatusBadRequest).
+		SetMessage(message).
+		Build()
 }
 
 func NewForbiddenResponse(message string) Response[any] {
-	return &response[any]{
-		ResCode: failue_code,
-		Status:  http.StatusForbidden,
-		Message: message,
-		Data:    nil,
-	}
+	return NewResponseBuilder[any]().
+		SetCode(failue_code).
+		SetStatus(http.StatusForbidden).
+		SetMessage(message).
+		Build()
 }
 
 func NewUnauthorizedResponse(message string) Response[any] {
-	return &response[any]{
-		ResCode: failue_code,
-		Status:  http.StatusUnauthorized,
-		Message: message,
-		Data:    nil,
-	}
+	return NewResponseBuilder[any]().
+		SetCode(failue_code).
+		SetStatus(http.StatusUnauthorized).
+		SetMessage(message).
+		Build()
 }
 
 func NewNotFoundResponse(message string) Response[any] {
-	return &response[any]{
-		ResCode: failue_code,
-		Status:  http.StatusNotFound,
-		Message: message,
-		Data:    nil,
-	}
+	return NewResponseBuilder[any]().
+		SetCode(failue_code).
+		SetStatus(http.StatusNotFound).
+		SetMessage(message).
+		Build()
 }
 
 func NewInternalServerErrorResponse(message string) Response[any] {
-	return &response[any]{
-		ResCode: failue_code,
-		Status:  http.StatusInternalServerError,
-		Message: message,
-		Data:    nil,
-	}
+	return NewResponseBuilder[any]().
+		SetCode(failue_code).
+		SetStatus(http.StatusInternalServerError).
+		SetMessage(message).
+		Build()
 }

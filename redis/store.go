@@ -21,47 +21,6 @@ type Store interface {
 	Disconnect()
 }
 
-type RedisHealthProbe struct {
-	store Store
-	ready bool
-}
-
-func NewRedisHealthProbe(store Store) *RedisHealthProbe {
-	return &RedisHealthProbe{
-		store: store,
-		ready: store != nil,
-	}
-}
-
-func (p *RedisHealthProbe) Name() string {
-	return "redis"
-}
-
-func (p *RedisHealthProbe) IsConfigured() bool {
-	return p.ready && p.store != nil
-}
-
-func (p *RedisHealthProbe) Probe(ctx context.Context) error {
-	if p.store == nil {
-		return nil
-	}
-
-	instance := p.store.GetInstance()
-	if instance == nil {
-		return nil
-	}
-
-	if instance.Client == nil {
-		return nil
-	}
-
-	_, err := instance.Ping(ctx).Result()
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
 type store struct {
 	*redis.Client
 	context context.Context

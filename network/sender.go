@@ -72,32 +72,32 @@ func sendResponse[T any](ctx *gin.Context, response Response[T]) {
 	ctx.Abort()
 }
 
-func sendError(ctx *gin.Context, err ApiError) {
+func buildErrorResponseFromApiError(err ApiError) Response[any] {
 	var debug = gin.Mode() != gin.ReleaseMode
-	var res Response[any]
 
 	switch err.GetCode() {
 	case http.StatusBadRequest:
-		res = NewBadRequestResponse(err.GetMessage())
+		return NewBadRequestResponse(err.GetMessage())
 	case http.StatusForbidden:
-		res = NewForbiddenResponse(err.GetMessage())
+		return NewForbiddenResponse(err.GetMessage())
 	case http.StatusUnauthorized:
-		res = NewUnauthorizedResponse(err.GetMessage())
+		return NewUnauthorizedResponse(err.GetMessage())
 	case http.StatusNotFound:
-		res = NewNotFoundResponse(err.GetMessage())
+		return NewNotFoundResponse(err.GetMessage())
 	case http.StatusInternalServerError:
 		if debug {
-			res = NewInternalServerErrorResponse(err.Unwrap().Error())
+			return NewInternalServerErrorResponse(err.Unwrap().Error())
 		}
 	default:
 		if debug {
-			res = NewInternalServerErrorResponse(err.Unwrap().Error())
+			return NewInternalServerErrorResponse(err.Unwrap().Error())
 		}
 	}
 
-	if res == nil {
-		res = NewInternalServerErrorResponse("An unexpected error occurred. Please try again later.")
-	}
+	return NewInternalServerErrorResponse("An unexpected error occurred. Please try again later.")
+}
 
+func sendError(ctx *gin.Context, err ApiError) {
+	res := buildErrorResponseFromApiError(err)
 	sendResponse(ctx, res)
 }
