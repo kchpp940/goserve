@@ -1,4 +1,4 @@
-name: Go Quality Checks
+name: Go Quality Gate
 
 on:
   push:
@@ -7,32 +7,35 @@ on:
     branches: [ main ]
 
 jobs:
-  quality:
-    name: Quality Checks
+  quality-gate:
+    name: Quality Gate
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go-version: [ '1.25.6' ]
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      - name: Set up Go ${{ matrix.go-version }}
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25.6'
+          go-version: ${{ matrix.go-version }}
+          cache: true
 
-      - name: Install dependencies
-        run: go mod download
+      - name: Format Check
+        run: make fmt-check
 
-      - name: Format check
-        run: make fmt
-
-      - name: Go vet
+      - name: Go Vet
         run: make vet
 
-      - name: Build core packages
-        run: make build
-
-      - name: Unit tests
-        run: make test-unit
-
-      - name: Dependency integrity check
+      - name: Dependency Check
         run: make deps
+
+      - name: Run Tests
+        run: make test-short
+
+      - name: Build Verification
+        run: make build

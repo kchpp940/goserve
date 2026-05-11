@@ -1,153 +1,130 @@
-.PHONY: all go-check fmt vet test test-unit test-integration deps build lint quality ci clean
+.PHONY: all fmt-check vet test test-short test-race deps build quality clean
 
-SHELL := /bin/bash
+SDK_GO := /Users/pkcha/sdk/go1.26.2
+GO ?= $(SDK_GO)/bin/go
+GOFMT ?= $(SDK_GO)/bin/gofmt
+GOFLAGS ?=
 
-DEFAULT_GO_BIN := /Users/pkcha/sdk/go1.26.2/bin/go
+CORE_PACKAGES ?= \
+	./config/... \
+	./dto/... \
+	./micro/... \
+	./middleware/... \
+	./mongo/... \
+	./network/... \
+	./postgres/... \
+	./redis/... \
+	./utility/...
 
-GO_BIN ?= $(DEFAULT_GO_BIN)
+TMP_DIR := /tmp/goserve-deps-check
+MOD_FILE := go.mod
+SUM_FILE := go.sum
 
-ifeq ($(GO_BIN), $(DEFAULT_GO_BIN))
-	GOROOT_OVERRIDE := /Users/pkcha/sdk/go1.26.2
-endif
+all: quality
 
-GOFMT_BIN := $(patsubst %go, %gofmt, $(GO_BIN))
+quality: fmt-check vet deps build test-short
 
-UNIT_TEST_PKGS := ./config/... ./dto/... ./micro/... ./middleware/... ./network/... ./redis ./utility/... ./mongo/...
-INTEGRATION_TEST_PKGS := ./mongo/... ./postgres/... ./redis/...
-BUILD_TARGETS := ./config/... ./dto/... ./micro/... ./middleware/... ./network/... ./utility/...
-
-default: quality
-
-define run-go
-	$(if $(GOROOT_OVERRIDE),GOROOT=$(GOROOT_OVERRIDE) ,)$(GO_BIN) $(1)
-endef
-
-define run-gofmt
-	$(if $(GOROOT_OVERRIDE),GOROOT=$(GOROOT_OVERRIDE) ,)$(GOFMT_BIN) $(1)
-endef
-
-go-check:
-	@echo "==> Go toolchain"
-	@echo "GO_BIN: $(GO_BIN)"
-	@if [ -n "$(GOROOT_OVERRIDE)" ]; then \
-		echo "GOROOT: $(GOROOT_OVERRIDE)"; \
-	else \
-		echo "GOROOT: (system default)"; \
-	fi
-	@echo "Command: $(call run-go,version)"
-	@$(call run-go,version)
-
-help:
-	@echo "Available targets:"
-	@echo "  go-check     - Show Go toolchain info"
-	@echo "  fmt          - Check Go code formatting"
-	@echo "  vet          - Run go vet on core packages"
-	@echo "  test-unit    - Run unit tests only"
-	@echo "  test-integration - Run integration tests"
-	@echo "  test         - Run all tests"
-	@echo "  deps         - Check dependency integrity"
-	@echo "  build        - Build core packages"
-	@echo "  lint         - Run all static checks (fmt, vet)"
-	@echo "  quality      - Run all quality checks (lint, test-unit, deps, build)"
-	@echo "  ci           - Alias for quality"
-	@echo "  clean        - Remove test cache"
-	@echo ""
-	@echo "Environment variables:"
-	@echo "  GO_BIN       - Path to go binary (default: $(DEFAULT_GO_BIN))"
-
-fmt: go-check
-	@echo "==> Checking code formatting..."
-	@echo "Command: $(call run-gofmt,-l .)"
-	@unformatted=$$($(call run-gofmt,-l .)); \
+fmt-check:
+	@echo "=== Running format check ==="
+	@unformatted=$$($(GOFMT) -l .); \
 	if [ -n "$$unformatted" ]; then \
-		echo "ERROR: Unformatted files found:"; \
+		echo "❌ Format check failed - unformatted files:"; \
 		echo "$$unformatted"; \
 		echo ""; \
-		echo "Run 'gofmt -w' on these files to fix:"; \
-		for f in $$unformatted; do \
-			echo "  gofmt -w $$f"; \
-		done; \
+		echo "Diff for first file:"; \
+		first_file=$$(echo "$$unformatted" | head -1); \
+		$(GOFMT) -d "$$first_file" | head -50; \
 		exit 1; \
 	else \
-		echo "All files are properly formatted"; \
+		echo "✅ Format check passed"; \
 	fi
 
-vet: go-check
-	@echo "==> Running go vet on core packages..."
-	@echo "Command: $(call run-go,vet -v $(BUILD_TARGETS))"
-	@$(call run-go,vet -v $(BUILD_TARGETS))
+vet:
+	@echo "=== Running go vet ==="
+	@$(GO) vet $(GOFLAGS) $(CORE_PACKAGES) || { \
+		echo "❌ go vet failed"; \
+		exit 1; \
+	}
+	@echo "✅ go vet passed"
 
-test-unit: go-check
-	@echo "==> Running unit tests..."
-	@echo "Command: $(call run-go,test -v -count=1 $(UNIT_TEST_PKGS))"
-	@$(call run-go,test -v -count=1 $(UNIT_TEST_PKGS))
-
-test-integration: go-check
-	@echo "==> Running integration tests..."
-	@echo "Command: $(call run-go,test -v -count=1 $(INTEGRATION_TEST_PKGS))"
-	@$(call run-go,test -v -count=1 $(INTEGRATION_TEST_PKGS))
-
-test: go-check
-	@echo "==> Running all tests..."
-	@echo "Command: $(call run-go,test -v -count=1 ./...)"
-	@$(call run-go,test -v -count=1 ./...)
-
-deps: go-check
-	@echo "==> Checking dependency integrity..."
-	@TMP_DIR=$$(mktemp -d); \
-	cp go.mod $$TMP_DIR/go.mod.original; \
-	cp go.sum $$TMP_DIR/go.sum.original 2>/dev/null || true; \
-	echo "Command: $(call run-go,mod tidy)"; \
-	$(call run-go,mod tidy); \
-	MOD_CHANGED=0; \
-	if ! diff -q go.mod $$TMP_DIR/go.mod.original > /dev/null 2>&1; then \
-		MOD_CHANGED=1; \
-		echo "go.mod differs from expected"; \
-		echo "--- diff go.mod ---"; \
-		diff -u $$TMP_DIR/go.mod.original go.mod || true; \
-	fi; \
-	SUM_CHANGED=0; \
-	if [ -f $$TMP_DIR/go.sum.original ]; then \
-		if ! diff -q go.sum $$TMP_DIR/go.sum.original > /dev/null 2>&1; then \
-			SUM_CHANGED=1; \
-			echo "go.sum differs from expected"; \
-			echo "--- diff go.sum ---"; \
-			diff -u $$TMP_DIR/go.sum.original go.sum || true; \
-		fi; \
-	else \
-		if [ -f go.sum ]; then \
-			SUM_CHANGED=1; \
-			echo "go.sum was created but not expected"; \
-		fi; \
-	fi; \
-	cp $$TMP_DIR/go.mod.original go.mod; \
-	if [ -f $$TMP_DIR/go.sum.original ]; then \
-		cp $$TMP_DIR/go.sum.original go.sum; \
-	else \
-		rm -f go.sum; \
-	fi; \
-	rm -rf $$TMP_DIR; \
-	if [ $$MOD_CHANGED -eq 1 ] || [ $$SUM_CHANGED -eq 1 ]; then \
+deps:
+	@echo "=== Running dependency check ==="
+	@$(GO) mod verify || { \
+		echo "❌ Dependency verification failed"; \
+		exit 1; \
+	}
+	@echo "✅ Dependencies verified"
+	
+	@echo "=== Checking go mod tidy consistency ==="
+	@mkdir -p $(TMP_DIR)
+	@cp $(MOD_FILE) $(TMP_DIR)/$(MOD_FILE).bak
+	@cp $(SUM_FILE) $(TMP_DIR)/$(SUM_FILE).bak
+	
+	@$(GO) mod tidy || { \
+		echo "❌ go mod tidy failed"; \
+		cp $(TMP_DIR)/$(MOD_FILE).bak $(MOD_FILE); \
+		cp $(TMP_DIR)/$(SUM_FILE).bak $(SUM_FILE); \
+		rm -rf $(TMP_DIR); \
+		exit 1; \
+	}
+	
+	@if ! diff -q $(MOD_FILE) $(TMP_DIR)/$(MOD_FILE).bak > /dev/null 2>&1 || \
+	    ! diff -q $(SUM_FILE) $(TMP_DIR)/$(SUM_FILE).bak > /dev/null 2>&1; then \
+		echo "❌ go.mod or go.sum would be modified by go mod tidy"; \
 		echo ""; \
-		echo "ERROR: go.mod/go.sum are not consistent"; \
-		echo "Run 'go mod tidy' and commit changes"; \
+		echo "=== go.mod diff ==="; \
+		diff -u $(TMP_DIR)/$(MOD_FILE).bak $(MOD_FILE) || true; \
+		echo ""; \
+		echo "=== go.sum diff ==="; \
+		diff -u $(TMP_DIR)/$(SUM_FILE).bak $(SUM_FILE) || true; \
+		cp $(TMP_DIR)/$(MOD_FILE).bak $(MOD_FILE); \
+		cp $(TMP_DIR)/$(SUM_FILE).bak $(SUM_FILE); \
+		rm -rf $(TMP_DIR); \
 		exit 1; \
-	else \
-		echo "Dependencies are consistent"; \
 	fi
+	
+	@cp $(TMP_DIR)/$(MOD_FILE).bak $(MOD_FILE)
+	@cp $(TMP_DIR)/$(SUM_FILE).bak $(SUM_FILE)
+	@rm -rf $(TMP_DIR)
+	@echo "✅ go mod tidy check passed - no changes needed"
 
-build: go-check
-	@echo "==> Building core packages..."
-	@echo "Command: $(call run-go,build -v $(BUILD_TARGETS))"
-	@$(call run-go,build -v $(BUILD_TARGETS))
+test:
+	@echo "=== Running tests ==="
+	@$(GO) test $(GOFLAGS) -v $(CORE_PACKAGES) || { \
+		echo "❌ Tests failed"; \
+		exit 1; \
+	}
+	@echo "✅ Tests passed"
 
-lint: fmt vet
+test-short:
+	@echo "=== Running short tests (skipping integration) ==="
+	@$(GO) test $(GOFLAGS) -v -short $(CORE_PACKAGES) || { \
+		echo "❌ Short tests failed"; \
+		exit 1; \
+	}
+	@echo "✅ Short tests passed"
 
-quality: lint test-unit deps build
+test-race:
+	@echo "=== Running tests with race detector ==="
+	@$(GO) test $(GOFLAGS) -race -v $(CORE_PACKAGES) || { \
+		echo "❌ Race tests failed"; \
+		exit 1; \
+	}
+	@echo "✅ Race tests passed"
 
-ci: quality
+build:
+	@echo "=== Running build verification ==="
+	@for pkg in $(CORE_PACKAGES); do \
+		echo "Building $$pkg"; \
+		$(GO) build $(GOFLAGS) $$pkg || { \
+			echo "❌ Build failed for $$pkg"; \
+			exit 1; \
+		}; \
+	done
+	@echo "✅ Build verification passed"
 
-clean: go-check
-	@echo "==> Cleaning test cache..."
-	@echo "Command: $(call run-go,clean -testcache)"
-	@$(call run-go,clean -testcache)
+clean:
+	@echo "=== Cleaning ==="
+	@$(GO) clean
+	@rm -rf $(TMP_DIR)
+	@echo "✅ Cleaned"
