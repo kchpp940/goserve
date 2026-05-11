@@ -1,4 +1,4 @@
-name: Go Tests
+name: Go Quality Checks
 
 on:
   push:
@@ -7,16 +7,32 @@ on:
     branches: [ main ]
 
 jobs:
-  test:
+  quality:
+    name: Quality Checks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.25.6'
+
       - name: Install dependencies
         run: go mod download
-      - name: Run tests
-        run: go test ./...
+
+      - name: Format check
+        run: make fmt
+
+      - name: Go vet
+        run: make vet
+
+      - name: Build core packages
+        run: make build
+
+      - name: Unit tests
+        run: make test-unit
+
+      - name: Dependency integrity check
+        run: make deps
