@@ -23,18 +23,21 @@ type Store interface {
 
 type store struct {
 	*redis.Client
-	context context.Context
+	ctx     context.Context
+	adapter adapter
 }
 
-func NewStore(context context.Context, config *Config) Store {
+func NewStore(ctx context.Context, config *Config) Store {
 	client := redis.NewClient(&redis.Options{
 		Addr:     fmt.Sprintf("%s:%d", config.Host, config.Port),
 		Password: config.Pwd,
 		DB:       config.DB,
 	})
+
 	return &store{
-		context: context,
 		Client:  client,
+		ctx:     ctx,
+		adapter: newAdapter(client).WithContext(ctx),
 	}
 }
 
@@ -42,9 +45,13 @@ func (r *store) GetInstance() *store {
 	return r
 }
 
+func (r *store) getAdapter() adapter {
+	return r.adapter
+}
+
 func (r *store) Connect() {
 	fmt.Println("connecting to redis")
-	pong, err := r.Ping(r.context).Result()
+	pong, err := r.Ping(r.ctx).Result()
 	if err != nil {
 		panic(fmt.Errorf("could not connect to redis: %v", err))
 	}
